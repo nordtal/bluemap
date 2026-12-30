@@ -47,8 +47,7 @@ public class HttpResponseOutputStream implements Closeable {
         // headers
         if (streamWriter != null) {
             response.setHeader("Transfer-Encoding","chunked");
-        } else {
-            response.setHeader("Content-Length", "0");
+            response.removeHeader("Content-Length");
         }
         for (HttpHeader header : response.getHeaders().values()) {
             writeLine(header.getKey() + ": " + header.getValue());
@@ -58,9 +57,10 @@ public class HttpResponseOutputStream implements Closeable {
 
         // body
         if (streamWriter != null) {
-            try (ChunkedOutputStream chunkedOut = new ChunkedOutputStream(outputStream)){
-                streamWriter.write(chunkedOut);
-            }
+            // no try-with-resources to not close on errors: the missing terminating chunk signals an incomplete body
+            ChunkedOutputStream chunkedOut = new ChunkedOutputStream(outputStream);
+            streamWriter.write(chunkedOut);
+            chunkedOut.close();
         }
 
         outputStream.flush();

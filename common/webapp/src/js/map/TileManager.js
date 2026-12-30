@@ -134,13 +134,13 @@ export class TileManager {
 
     loadCloseTiles = () => {
         if (this.unloaded) return;
-        if (!this.loadNextTile()) return;
 
         if (this.loadTimeout) clearTimeout(this.loadTimeout);
+        this.loadTimeout = null;
 
-        if (this.currentlyLoading < 8) {
-            this.loadTimeout = setTimeout(this.loadCloseTiles, 0);
-        } else {
+        while (this.currentlyLoading < 8 && this.loadNextTile());
+
+        if (this.currentlyLoading >= 8) {
             this.loadTimeout = setTimeout(this.loadCloseTiles, 1000);
         }
     }
@@ -156,7 +156,7 @@ export class TileManager {
         let d = 1;
         let m = 1;
 
-        while (m < Math.max(this.viewDistanceX, this.viewDistanceZ) * 2 + 1) {
+        while (m <= Math.max(this.viewDistanceX, this.viewDistanceZ) * 2 + 1) {
             while (2 * x * d < m) {
                 if (this.tryLoadTile(this.centerTile.x + x, this.centerTile.y + z)) return true;
                 x = x + d;

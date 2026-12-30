@@ -33,26 +33,25 @@ import lombok.Setter;
 
 @Getter @Setter
 @AllArgsConstructor
-public class LoggingRequestHandler implements HttpRequestHandler {
+public class WebLogger implements HttpLogger {
 
-    private @NonNull HttpRequestHandler delegate;
     private @NonNull String format;
     private @NonNull Logger logger;
 
-    public LoggingRequestHandler(HttpRequestHandler delegate) {
-        this(delegate, Logger.global);
+    public WebLogger() {
+        this(Logger.global);
     }
 
-    public LoggingRequestHandler(HttpRequestHandler delegate, Logger logger) {
-        this(delegate, "", logger);
+    public WebLogger(Logger logger) {
+        this("", logger);
     }
 
-    public LoggingRequestHandler(HttpRequestHandler delegate, String format) {
-        this(delegate, format, Logger.global);
+    public WebLogger(String format) {
+        this(format, Logger.global);
     }
 
     @Override
-    public HttpResponse handle(HttpRequest request) {
+    public void logExchange(HttpRequest request, HttpResponse response) {
 
         // gather format parameters from request
         String source = request.getSource().getHostAddress();
@@ -63,13 +62,10 @@ public class LoggingRequestHandler implements HttpRequestHandler {
         }
 
         String method = request.getMethod();
-        String path = request.getPath();
+        String path = request.getRawPath();
         String queryString = request.getRawQueryString();
-        String address = queryString == null ? path : path + "?" + queryString;
+        String address = queryString.isEmpty() ? path : path + "?" + queryString;
         String version = request.getVersion();
-
-        // run request
-        HttpResponse response = delegate.handle(request);
 
         // gather format parameters from response
         HttpStatusCode status = response.getStatusCode();
@@ -79,10 +75,10 @@ public class LoggingRequestHandler implements HttpRequestHandler {
         // format log message
         String log = String.format(this.format,
                 source,
-                xffSource,
-                method,
-                address,
-                version,
+                escapeControlCharacters(xffSource),
+                escapeControlCharacters(method),
+                escapeControlCharacters(address),
+                escapeControlCharacters(version),
                 statusCode,
                 statusMessage
         );
@@ -93,14 +89,31 @@ public class LoggingRequestHandler implements HttpRequestHandler {
         } else {
             logger.logWarning(log);
         }
-
-        // return the response
-        return response;
     }
 
     @Override
-    public void close() {
-        delegate.close();
+    public void logError(String message) {
+        // use global log for errors
+        Logger.global.logDebug(escapeControlCharacters(message));
+    }
+
+    private static String escapeControlCharacters(String s) {
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isISOControl(c)) {
+                if (sb == null) sb = new StringBuilder(s.length() + 16).append(s, 0, i);
+                switch (c) {
+                    case '\r' -> sb.append("\\r");
+                    case '\n' -> sb.append("\\n");
+                    case '\t' -> sb.append("\\t");
+                    default -> sb.append(String.format("\\u%04x", (int) c));
+                }
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? s : sb.toString();
     }
 
 }

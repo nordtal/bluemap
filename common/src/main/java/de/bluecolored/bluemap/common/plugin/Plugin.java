@@ -86,7 +86,6 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 @Getter
 public class Plugin implements ServerEventListener {
@@ -221,7 +220,7 @@ public class Plugin implements ServerEventListener {
                     this.webRequestHandler = new RoutingRequestHandler();
 
                     // default route
-                    webRequestHandler.register(".*", new FileRequestHandler(webroot));
+                    webRequestHandler.mount("/", new FileRequestHandler(webroot));
 
                     // map route
                     for (var mapConfigEntry : configManager.getMapConfigs().entrySet()) {
@@ -242,11 +241,7 @@ public class Plugin implements ServerEventListener {
                             mapRequestHandler = new MapRequestHandler(storage.map(id));
                         }
 
-                        webRequestHandler.register(
-                                "maps/" + Pattern.quote(id) + "/(.*)",
-                                "$1",
-                                mapRequestHandler
-                        );
+                        webRequestHandler.mount("/maps/" + id, mapRequestHandler);
                     }
 
                     // create web-logger
@@ -263,8 +258,8 @@ public class Plugin implements ServerEventListener {
                     try {
                         webServer = new HttpServer(
                                 "BlueMap-Webserver",
-                                new LoggingRequestHandler(
-                                        new BlueMapResponseModifier(webRequestHandler, webserverConfig.getAdditionalHeaders()),
+                                new BlueMapResponseHandler(webRequestHandler, webserverConfig.getAdditionalHeaders()),
+                                new WebLogger(
                                         webserverConfig.getLog().getFormat(),
                                         webLogger
                                 )
@@ -348,17 +343,6 @@ public class Plugin implements ServerEventListener {
                     };
                     timer.schedule(savePlayersTask, TimeUnit.SECONDS.toMillis(writePlayersInterval), TimeUnit.SECONDS.toMillis(writePlayersInterval));
                 }
-
-                //periodically restart the file-watchers
-                TimerTask fileWatcherRestartTask = new TimerTask() {
-                    @Override
-                    public void run() {
-                        mapUpdateServices.values().forEach(MapUpdateService::close);
-                        mapUpdateServices.clear();
-                        initMapUpdateTasks();
-                    }
-                };
-                timer.schedule(fileWatcherRestartTask, TimeUnit.HOURS.toMillis(1), TimeUnit.HOURS.toMillis(1));
 
                 //update all (non frozen) maps
                 Duration fullUpdateInterval = coreConfig.getFullUpdateInterval();

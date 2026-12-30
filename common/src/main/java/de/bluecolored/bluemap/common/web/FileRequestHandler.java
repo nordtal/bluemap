@@ -38,11 +38,10 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.concurrent.TimeUnit;
 
 @Getter @Setter
-public class FileRequestHandler implements HttpRequestHandler {
+public class FileRequestHandler extends HttpGetHandler {
 
     private @NonNull Path webRoot;
 
@@ -51,10 +50,7 @@ public class FileRequestHandler implements HttpRequestHandler {
     }
 
     @Override
-    public HttpResponse handle(HttpRequest request) {
-        if (!request.getMethod().equalsIgnoreCase("GET"))
-            return new HttpResponse(HttpStatusCode.BAD_REQUEST);
-
+    public HttpResponse handleGet(HttpRequest request) {
         try {
             return generateResponse(request);
         } catch (IOException e) {
@@ -65,7 +61,6 @@ public class FileRequestHandler implements HttpRequestHandler {
 
     private HttpResponse generateResponse(HttpRequest request) throws IOException {
         String path = request.getPath();
-        if (path == null) return new HttpResponse(HttpStatusCode.BAD_REQUEST);
 
         // normalize path
         if (path.startsWith("/")) path = path.substring(1);
@@ -84,9 +79,11 @@ public class FileRequestHandler implements HttpRequestHandler {
         }
 
         // redirect to have correct relative paths
-        if (Files.isDirectory(filePath) && !request.getPath().endsWith("/")) {
+        String rawPath = request.getRawPath();
+        if (Files.isDirectory(filePath) && !rawPath.endsWith("/")) {
             HttpResponse response = new HttpResponse(HttpStatusCode.SEE_OTHER);
-            response.setHeader("Location", "/" + path + "/" + (request.getRawQueryString().isEmpty() ? "" : "?" + request.getRawQueryString()));
+            String query = request.getRawQueryString();
+            response.setHeader("Location", rawPath + "/" + (query.isEmpty() ? "" : "?" + query));
             return response;
         }
 
@@ -109,33 +106,14 @@ public class FileRequestHandler implements HttpRequestHandler {
             return new HttpResponse(HttpStatusCode.FORBIDDEN);
         }
 
-        // check modified
-        long lastModified = Files.getLastModifiedTime(filePath).to(TimeUnit.MILLISECONDS);
-        HttpHeader modHeader = request.getHeader("If-Modified-Since");
-        if (modHeader != null){
-            try {
-                long since = Instant.from(DateTimeFormatter.RFC_1123_DATE_TIME.parse(modHeader.getValue())).toEpochMilli();
-                if (since + 1000 >= lastModified){
-                    return new HttpResponse(HttpStatusCode.NOT_MODIFIED);
-                }
-            } catch (DateTimeParseException ignored){}
-        }
-
-        //check ETag
-        String eTag =
-                Long.toHexString(Files.size(filePath)) +
-                Integer.toHexString(filePath.hashCode()) +
-                Long.toHexString(lastModified);
-        HttpHeader etagHeader = request.getHeader("If-None-Match");
-        if (etagHeader != null){
-            if(etagHeader.getValue().equals(eTag)) {
-                return new HttpResponse(HttpStatusCode.NOT_MODIFIED);
-            }
-        }
-
         //create response
         HttpResponse response = new HttpResponse(HttpStatusCode.OK);
-        response.setHeader("ETag", eTag);
+        long lastModified = Files.getLastModifiedTime(filePath).to(TimeUnit.MILLISECONDS);
+        ETag eTag = new ETag(
+                Long.toHexString(Files.size(filePath)) + "-" + Long.toHexString(lastModified),
+                true
+        );
+        response.setHeader("ETag", eTag.toString());
         if (lastModified > 0) response.setHeader("Last-Modified", DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant
                 .ofEpochMilli(lastModified)
                 .atOffset(ZoneOffset.UTC)
