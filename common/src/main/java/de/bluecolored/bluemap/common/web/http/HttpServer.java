@@ -24,34 +24,76 @@
  */
 package de.bluecolored.bluemap.common.web.http;
 
+import de.bluecolored.bluemap.core.logger.Logger;
+import de.bluecolored.bluemap.core.util.ResourceUtil;
 import lombok.Getter;
+import lombok.NonNull;
 import lombok.Setter;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class HttpServer extends Server {
 
-    @Getter @Setter
-    private HttpRequestHandler requestHandler;
-    private ExecutorService executor;
+    private static final int MAX_CONNECTIONS = 5000;
+    private static final int READ_TIMEOUT = (int) TimeUnit.SECONDS.toMillis(60);
 
-    public HttpServer(String name, HttpRequestHandler requestHandler, ExecutorService executor) throws IOException {
+    @Getter @Setter
+    private @NonNull HttpRequestHandler requestHandler;
+    @Getter @Setter
+    private @NonNull HttpLogger logger;
+    private final ExecutorService executor;
+
+    private final AtomicInteger activeConnections = new AtomicInteger();
+
+    public HttpServer(@NotNull String name, @NotNull HttpRequestHandler requestHandler, @NotNull HttpLogger logger, @NotNull ExecutorService executor) throws IOException {
         super(name);
         this.requestHandler = requestHandler;
         this.executor = executor;
+        this.logger = logger;
     }
 
-    public HttpServer(String name, HttpRequestHandler requestHandler) throws IOException {
-        this(name, requestHandler, Executors.newVirtualThreadPerTaskExecutor());
+    public HttpServer(@NotNull String name, @NotNull HttpRequestHandler requestHandler, @NotNull HttpLogger logger) throws IOException {
+        this(name, requestHandler, logger, Executors.newVirtualThreadPerTaskExecutor());
     }
 
     @Override
     public void handleConnection(SocketChannel connection) throws IOException {
-        connection.socket().setSoTimeout(600000); // set a 10 min max idle timeout
-        executor.execute(new HttpConnection(connection.socket(), requestHandler));
+        if (activeConnections.incrementAndGet() > MAX_CONNECTIONS) {
+            activeConnections.decrementAndGet();
+            Logger.global.logDebug("Rejected connection: too many open connections");
+            connection.close();
+            return;
+        }
+
+        try {
+            connection.socket().setSoTimeout(READ_TIMEOUT);
+            connection.socket().setTcpNoDelay(true);
+            HttpConnection httpConnection = new HttpConnection(connection.socket(), requestHandler, logger);
+            executor.execute(() -> {
+                try {
+                    httpConnection.run();
+                } finally {
+                    activeConnections.decrementAndGet();
+                }
+            });
+        } catch (IOException | RuntimeException ex) {
+            activeConnections.decrementAndGet();
+            throw ex;
+        }
     }
 
+    @Override
+    public void close() throws IOException {
+        ResourceUtil.closeAll(
+                super::close,
+                requestHandler,
+                logger
+        );
+    }
 }

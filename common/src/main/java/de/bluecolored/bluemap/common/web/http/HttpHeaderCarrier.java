@@ -24,12 +24,18 @@
  */
 package de.bluecolored.bluemap.common.web.http;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.Locale;
 import java.util.Map;
 
 public interface HttpHeaderCarrier {
 
     Map<String, HttpHeader> getHeaders();
+
+    default void setHeader(HttpHeader header) {
+        getHeaders().put(header.getKey().toLowerCase(Locale.ROOT), header);
+    }
 
     default void setHeader(String name, String... values) {
         getHeaders().put(name.toLowerCase(Locale.ROOT), new HttpHeader(name, values));
@@ -47,7 +53,7 @@ public interface HttpHeaderCarrier {
         getHeaders().remove(name.toLowerCase(Locale.ROOT));
     }
 
-    default HttpHeader getHeader(String name) {
+    default @Nullable HttpHeader getHeader(String name) {
         return getHeaders().get(name.toLowerCase(Locale.ROOT));
     }
 

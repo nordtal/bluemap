@@ -40,6 +40,7 @@ import de.bluecolored.bluemap.common.rendermanager.RenderManager;
 import de.bluecolored.bluemap.common.rendermanager.RenderTask;
 import de.bluecolored.bluemap.common.rendermanager.TileUpdateStrategy;
 import de.bluecolored.bluemap.common.web.*;
+import de.bluecolored.bluemap.common.web.http.HttpLogger;
 import de.bluecolored.bluemap.common.web.http.HttpRequestHandler;
 import de.bluecolored.bluemap.common.web.http.HttpServer;
 import de.bluecolored.bluemap.core.BlueMap;
@@ -65,7 +66,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 public class BlueMapCLI {
 
@@ -275,7 +275,7 @@ public class BlueMapCLI {
         RoutingRequestHandler routingRequestHandler = new RoutingRequestHandler();
 
         // default route
-        routingRequestHandler.register(".*", new FileRequestHandler(config.getWebroot()));
+        routingRequestHandler.mount("/", new FileRequestHandler(config.getWebroot()));
 
         // map route
         for (var mapConfigEntry : blueMap.getConfig().getMapConfigs().entrySet()) {
@@ -287,11 +287,7 @@ public class BlueMapCLI {
                     new MapRequestHandler(map, null, new LiveMarkersDataSupplier(map.getMarkerSets()), config.isSseEnabled()) :
                     new MapRequestHandler(storage);
 
-            routingRequestHandler.register(
-                    "maps/" + Pattern.quote(mapConfigEntry.getKey()) + "/(.*)",
-                    "$1",
-                    mapRequestHandler
-            );
+            routingRequestHandler.mount("/maps/" + mapConfigEntry.getKey(), mapRequestHandler);
         }
 
         List<Logger> webLoggerList = new ArrayList<>();
@@ -304,15 +300,14 @@ public class BlueMapCLI {
             ));
         }
 
-        HttpRequestHandler handler = new BlueMapResponseModifier(routingRequestHandler, config.getAdditionalHeaders());
-        handler = new LoggingRequestHandler(
-                handler,
+        HttpRequestHandler handler = new BlueMapResponseHandler(routingRequestHandler, config.getAdditionalHeaders());
+        HttpLogger logger = new WebLogger(
                 config.getLog().getFormat(),
                 Logger.combine(webLoggerList)
         );
 
         try {
-            HttpServer webServer = new HttpServer("BlueMap-Webserver", handler);
+            HttpServer webServer = new HttpServer("BlueMap-Webserver", handler, logger);
             webServer.bind(new InetSocketAddress(
                     config.resolveIp(),
                     config.getPort()

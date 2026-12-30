@@ -30,7 +30,7 @@ import de.bluecolored.bluemap.core.storage.compression.CompressedInputStream;
 import de.bluecolored.bluemap.core.storage.compression.Compression;
 import de.bluecolored.bluemap.core.util.FileHelper;
 import de.bluecolored.bluemap.core.util.stream.FilepartTransaction;
-import de.bluecolored.bluemap.core.util.stream.StreamUtil;
+import de.bluecolored.bluemap.core.util.ResourceUtil;
 import lombok.RequiredArgsConstructor;
 import org.jetbrains.annotations.Nullable;
 
@@ -41,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 
 @RequiredArgsConstructor
 public class FileItemStorage implements ItemStorage {
@@ -73,7 +74,7 @@ public class FileItemStorage implements ItemStorage {
     private OutputStream writeNonAtomic() throws IOException {
         Path folder = file.toAbsolutePath().normalize().getParent();
         FileHelper.createDirectories(folder);
-        return StreamUtil.closeOnError(
+        return ResourceUtil.closeOnError(
                 Files.newOutputStream(file, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE),
                 compression::compress
         );
@@ -84,6 +85,17 @@ public class FileItemStorage implements ItemStorage {
         if (!Files.exists(file)) return null;
         try {
             return new CompressedInputStream(Files.newInputStream(file), compression);
+        } catch (FileNotFoundException | NoSuchFileException ex) {
+            return null;
+        }
+    }
+
+    @Override
+    public @Nullable String fingerprint() throws IOException {
+        if (!Files.exists(file)) return null;
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            return Long.toHexString(attributes.size()) + "-" + Long.toHexString(attributes.lastModifiedTime().toMillis());
         } catch (FileNotFoundException | NoSuchFileException ex) {
             return null;
         }
